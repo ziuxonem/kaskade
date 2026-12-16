@@ -15,10 +15,10 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # A stable identity keeps the Keychain from asking again after each rebuild (ad hoc signatures
-# change every build). Uses a local signing certificate named "Kaskade Local Signing" if the
+# change every build). Uses a local signing certificate named "Local Code Signing" if the
 # login keychain has one; otherwise signs ad hoc.
-if security find-identity -p codesigning | grep -q '"Kaskade Local Signing"'; then
-    codesign --force --sign "Kaskade Local Signing" "$APP"
+if security find-identity -p codesigning | grep -q '"Local Code Signing"'; then
+    codesign --force --sign "Local Code Signing" "$APP"
 else
     codesign --force --sign - "$APP"
 fi

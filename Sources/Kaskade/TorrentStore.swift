@@ -261,6 +261,13 @@ final class TorrentStore {
         }
     }
 
+    /// Checks these files and unchecks all others in the torrent.
+    func setOnlyWanted(_ indices: [Int]) {
+        let ids = Set(indices)
+        setWanted(indices, true)
+        setWanted(files.map(\.index).filter { !ids.contains($0) }, false)
+    }
+
     /// Opens a file from the contents pane in its default app (reveals it if it isn't complete).
     func openFile(_ relativePath: String) {
         guard let t = torrent(filesHash) else { return }

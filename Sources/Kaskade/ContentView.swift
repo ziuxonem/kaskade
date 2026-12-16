@@ -867,6 +867,11 @@ private struct SettingsSheet: View {
 private struct ContentsPane: View {
     let store: TorrentStore
     @State private var selection = Set<FileNode.ID>()
+    /// File types to show; empty shows everything.
+    @State private var kinds = Set<FileKind>()
+    @State private var expanded = Set<FileNode.ID>()
+    /// Folders closed while filtering, when they are open by default so that matches show.
+    @State private var collapsed = Set<FileNode.ID>()
 
     var body: some View {
         let torrent = store.torrent(store.contentsHash)
@@ -886,6 +891,16 @@ private struct ContentsPane: View {
             content(torrent)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .onChange(of: store.contentsHash) {
+            kinds = []
+            selection = []
+            expanded = []
+            collapsed = []
+        }
+        .onChange(of: kinds) {
+            selection = []
+            collapsed = []
+        }
     }
 
     @ViewBuilder
@@ -897,24 +912,42 @@ private struct ContentsPane: View {
         } else if store.files.isEmpty {
             Text("No files yet (fetching metadata?)").foregroundStyle(.secondary)
         } else {
-            let nodes = FileNode.tree(store.files)
-            List(nodes, children: \.children, selection: $selection) { node in
-                FileRow(store: store, node: node)
-            }
-            .listStyle(.plain)
-            .environment(\.defaultMinListRowHeight, 20)
-            .contextMenu(forSelectionType: FileNode.ID.self) { ids in
-                let picked = ids.compactMap { find($0, in: nodes) }
-                let indices = picked.flatMap(\.fileIndices)
-                Button("Download") { store.setWanted(indices, true) }.disabled(indices.isEmpty)
-                Button("Don't Download") { store.setWanted(indices, false) }.disabled(indices.isEmpty)
+            let shown = kinds.isEmpty ? store.files : store.files.filter { kinds.contains(FileKind(path: $0.name)) }
+            let nodes = FileNode.tree(shown)
+            VStack(spacing: 0) {
+                FileKindBar(store: store, groups: FileGroup.groups(store.files), shown: shown.map(\.index), kinds: $kinds)
                 Divider()
-                Button("Show in \(store.fileViewerName)") { if let first = picked.first { store.revealFile(first.id) } }
-                    .disabled(picked.isEmpty)
-            } primaryAction: { ids in
-                if let id = ids.first { store.revealFile(id) }
+                fileList(nodes)
             }
         }
+    }
+
+    private func fileList(_ nodes: [FileNode]) -> some View {
+        List(selection: $selection) {
+            FileTree(store: store, nodes: nodes, isExpanded: isExpanded)
+        }
+        .id(kinds) // a fresh list per filter: removing and expanding rows at once upsets NSTableView
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 20)
+        .contextMenu(forSelectionType: FileNode.ID.self) { ids in
+            let picked = ids.compactMap { find($0, in: nodes) }
+            let indices = picked.flatMap(\.fileIndices)
+            Button("Download") { store.setWanted(indices, true) }.disabled(indices.isEmpty)
+            Button("Don't Download") { store.setWanted(indices, false) }.disabled(indices.isEmpty)
+            Divider()
+            Button("Show in \(store.fileViewerName)") { if let first = picked.first { store.revealFile(first.id) } }
+                .disabled(picked.isEmpty)
+        } primaryAction: { ids in
+            if let id = ids.first { store.revealFile(id) }
+        }
+    }
+
+    private func isExpanded(_ id: FileNode.ID) -> Binding<Bool> {
+        kinds.isEmpty
+            ? Binding(get: { expanded.contains(id) },
+                      set: { if $0 { expanded.insert(id) } else { expanded.remove(id) } })
+            : Binding(get: { !collapsed.contains(id) },
+                      set: { if $0 { collapsed.remove(id) } else { collapsed.insert(id) } })
     }
 
     private func find(_ id: FileNode.ID, in nodes: [FileNode]) -> FileNode? {
@@ -923,6 +956,122 @@ private struct ContentsPane: View {
             if let c = n.children, let hit = find(id, in: c) { return hit }
         }
         return nil
+    }
+}
+
+/// Rows for files and (recursively) folders.
+private struct FileTree: View {
+    let store: TorrentStore
+    let nodes: [FileNode]
+    let isExpanded: (FileNode.ID) -> Binding<Bool>
+
+    var body: some View {
+        ForEach(nodes) { node in
+            if let children = node.children {
+                DisclosureGroup(isExpanded: isExpanded(node.id)) {
+                    FileTree(store: store, nodes: children, isExpanded: isExpanded)
+                } label: {
+                    FileRow(store: store, node: node)
+                }
+                .tag(node.id)
+            } else {
+                FileRow(store: store, node: node).tag(node.id)
+            }
+        }
+    }
+}
+
+/// Row above the files: a button per file type to filter by, and a menu to check files by type.
+private struct FileKindBar: View {
+    let store: TorrentStore
+    let groups: [FileGroup]
+    /// Ids of the files the filter lets through.
+    let shown: [Int]
+    @Binding var kinds: Set<FileKind>
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 2) {
+                    ForEach(groups) { group in
+                        FileKindButton(group: group, active: kinds.contains(group.kind)) { toggle(group.kind) }
+                            .contextMenu { actions(group) }
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            if !kinds.isEmpty {
+                RowIcon("xmark.circle.fill", help: "Show All Files") { kinds = [] }
+            }
+            Menu {
+                Button(kinds.isEmpty ? "Check All" : "Check All Shown") { store.setWanted(shown, true) }
+                Button(kinds.isEmpty ? "Uncheck All" : "Uncheck All Shown") { store.setWanted(shown, false) }
+                if !kinds.isEmpty {
+                    Button("Check Only Shown") { store.setOnlyWanted(shown) }
+                }
+                Divider()
+                ForEach(groups) { group in
+                    Menu {
+                        actions(group)
+                    } label: {
+                        Label("\(group.kind.title) (\(group.wantedCount) of \(group.indices.count))", systemImage: group.kind.icon)
+                    }
+                }
+            } label: {
+                Image(systemName: "checklist").font(.system(size: 11))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Choose files to download by type")
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+    }
+
+    @ViewBuilder
+    private func actions(_ group: FileGroup) -> some View {
+        Button("Check All \(group.kind.title)") { store.setWanted(group.indices, true) }
+            .disabled(group.checkState == .on)
+        Button("Uncheck All \(group.kind.title)") { store.setWanted(group.indices, false) }
+            .disabled(group.checkState == .off)
+        Button("Check Only \(group.kind.title)") { store.setOnlyWanted(group.indices) }
+    }
+
+    /// Click shows only that type (again: everything); ⌘-click adds or removes it.
+    private func toggle(_ kind: FileKind) {
+        // The click's own modifiers: ⌘ may be up again by the time this runs.
+        if (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.command) {
+            kinds.formSymmetricDifference([kind])
+        } else {
+            kinds = kinds == [kind] ? [] : [kind]
+        }
+    }
+}
+
+private struct FileKindButton: View {
+    let group: FileGroup
+    let active: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Image(systemName: group.kind.icon).font(.system(size: 10.5))
+                Text("\(group.indices.count)").font(.system(size: 11)).monospacedDigit()
+            }
+            .padding(.horizontal, 5)
+            .frame(height: 18)
+            .foregroundStyle(active ? Color.white : .secondary)
+            .background(RoundedRectangle(cornerRadius: 4)
+                .fill(active ? Color.accentColor : hovering ? Color.primary.opacity(0.1) : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("\(group.kind.title): \(group.indices.count), \(Format.bytes(group.size))\nClick to show only these, ⌘-click to combine types")
+        .accessibilityLabel("\(group.kind.title), \(group.indices.count)")
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
@@ -943,7 +1092,7 @@ private struct FileRow: View {
             }
             .buttonStyle(.borderless)
             .help(node.checkState == .on ? "Don't download" : "Download")
-            Image(systemName: node.isFolder ? "folder" : "doc")
+            Image(systemName: node.isFolder ? "folder" : FileKind(path: node.name).icon)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .frame(width: 14)

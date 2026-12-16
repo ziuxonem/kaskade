@@ -6,6 +6,13 @@
 
 A compact, keyboard-driven macOS app for controlling [qBittorrent](https://www.qbittorrent.org) through its Web API. It is pure Swift/SwiftUI with no third-party dependencies. qBittorrent does the downloading, and Kaskade is a fast native window onto it, whether it runs on this Mac or on another machine.
 
+## New: pick files by type
+
+Want only the pictures from a torrent, or everything except the samples and text files? The Contents pane now sorts a torrent's files into videos, pictures, audio, subtitles, documents, archives, apps and other files.
+
+- **Filter:** click a type to show only those files, or ⌘-click to combine types.
+- **Select:** check or uncheck all files of a type at once, or choose **Check Only Pictures** (or any other type) to skip the rest.
+
 ## Features
 
 ### Window and layout
@@ -30,6 +37,8 @@ A compact, keyboard-driven macOS app for controlling [qBittorrent](https://www.q
 ### Contents pane
 - **The torrent's files as a tree.** The torrent's own root folder is left out, since the pane header names it.
 - **Checkboxes** choose which files to download. Checking a folder applies to everything in it, and files set to high priority in qBittorrent keep it.
+- **Filter by file type:** videos, pictures, audio, subtitles, documents, archives, apps and other files, each with a count. Click a type to show only those files, ⌘-click to combine types, and click it again to show everything.
+- **Check files by type.** The checklist menu, or a right-click on a type, checks or unchecks every file of that type, or checks only those and skips the rest. While a filter is on, a folder's checkbox applies to the files shown.
 - **Open or reveal** a file from its row's hover buttons, by double-clicking, or from the right-click menu.
 
 ### Finder integration
@@ -77,7 +86,7 @@ This builds Kaskade, installs it to `/Applications` (quitting the running copy f
 
 The build uses a shared Swift module cache at `~/may/app/swift-module-cache`, which is created if missing. Edit `build.sh` to put it somewhere else.
 
-If a code-signing certificate named "Kaskade Local Signing" is in your login keychain, the app is signed with it, so the Keychain doesn't ask for the password again after every rebuild. Otherwise the app is signed ad hoc.
+If a code-signing certificate named "Local Code Signing" is in your login keychain, the app is signed with it, so the Keychain doesn't ask for the password again after every rebuild. Otherwise the app is signed ad hoc.
 
 To make a release build, run `scripts/release.sh`. It builds one universal app for Apple silicon and Intel, signs it ad hoc and zips it to `.build/dist/Kaskade-<version>.zip`. The version comes from `Resources/Info.plist`.
 
